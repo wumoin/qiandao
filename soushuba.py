@@ -114,18 +114,34 @@ class SouShuBaClient:
             credit_url = f"https://{self.hostname}/home.php?mod=spacecp&ac=credit&showcredit=1&inajax=1&ajaxtarget=extcreditmenu_menu"
             credit_rst = self.session.get(credit_url, verify=False).text
 
-            # 解析 XML，提取 CDATA
-            root = ET.fromstring(str(credit_rst))
-            cdata_content = root.text
+            # 方法1: 用正则直接从原始响应中提取银币数
+            match = re.search(r'银币.*?<span id="hcredit_2">(\d+)</span>', credit_rst)
+            if match:
+                return match.group(1)
 
-            # 使用 BeautifulSoup 解析 CDATA 内容
-            cdata_soup = BeautifulSoup(cdata_content, features="lxml")
-            hcredit_2 = cdata_soup.find("span", id="hcredit_2")
-            if hcredit_2 and hcredit_2.string:
-                return hcredit_2.string
-            else:
-                logger.warning("Cannot find credit element (page may have changed)")
-                return "unknown"
+            # 方法2: XML CDATA + BeautifulSoup 解析
+            try:
+                root = ET.fromstring(str(credit_rst))
+                cdata_content = root.text
+                if cdata_content:
+                    cdata_soup = BeautifulSoup(cdata_content, features="lxml")
+                    hcredit_2 = cdata_soup.find("span", id="hcredit_2")
+                    if hcredit_2 and hcredit_2.string:
+                        return hcredit_2.string
+            except Exception:
+                pass
+
+            # 方法3: 请求完整积分页面（非 AJAX）兜底
+            full_url = f"https://{self.hostname}/home.php?mod=spacecp&ac=credit"
+            full_rst = self.session.get(full_url, verify=False).text
+            match = re.search(r'银币.*?<span id="hcredit_2">(\d+)</span>', full_rst)
+            if match:
+                return match.group(1)
+
+            # 所有方法失败时，打印原始响应以便调试
+            logger.warning(f"AJAX response (first 300 chars): {repr(credit_rst[:300])}")
+            logger.warning(f"Full page response (first 300 chars): {repr(full_rst[:300])}")
+            return "unknown"
         except Exception as e:
             logger.warning(f"Failed to get credit: {e}")
             return "unknown"
