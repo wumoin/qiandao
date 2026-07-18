@@ -110,18 +110,25 @@ class SouShuBaClient:
             raise ValueError('Verify Failed! Check your username and password!')
 
     def credit(self):
-        credit_url = f"https://{self.hostname}/home.php?mod=spacecp&ac=credit&showcredit=1&inajax=1&ajaxtarget=extcreditmenu_menu"
-        credit_rst = self.session.get(credit_url, verify=False).text
+        try:
+            credit_url = f"https://{self.hostname}/home.php?mod=spacecp&ac=credit&showcredit=1&inajax=1&ajaxtarget=extcreditmenu_menu"
+            credit_rst = self.session.get(credit_url, verify=False).text
 
-        # 解析 XML，提取 CDATA
-        root = ET.fromstring(str(credit_rst))
-        cdata_content = root.text
+            # 解析 XML，提取 CDATA
+            root = ET.fromstring(str(credit_rst))
+            cdata_content = root.text
 
-        # 使用 BeautifulSoup 解析 CDATA 内容
-        cdata_soup = BeautifulSoup(cdata_content, features="lxml")
-        hcredit_2 = cdata_soup.find("span", id="hcredit_2").string
-
-        return hcredit_2
+            # 使用 BeautifulSoup 解析 CDATA 内容
+            cdata_soup = BeautifulSoup(cdata_content, features="lxml")
+            hcredit_2 = cdata_soup.find("span", id="hcredit_2")
+            if hcredit_2 and hcredit_2.string:
+                return hcredit_2.string
+            else:
+                logger.warning("Cannot find credit element (page may have changed)")
+                return "unknown"
+        except Exception as e:
+            logger.warning(f"Failed to get credit: {e}")
+            return "unknown"
 
     def space_form_hash(self):
         rst = self.session.get(f'https://{self.hostname}/home.php', verify=False).text
@@ -149,7 +156,8 @@ class SouShuBaClient:
                 logger.info(f'{self.username} post {x + 1}nd successfully!')
                 time.sleep(120)
             else:
-                logger.warning(f'{self.username} post {x + 1}nd failed!')
+                logger.warning(f'{self.username} post {x + 1}nd failed (daily limit reached)!')
+                break
 
 
 if __name__ == '__main__':
@@ -166,6 +174,7 @@ if __name__ == '__main__':
         client.space()
         credit = client.credit()
         logger.info(f'{client.username} have {credit} coins!')
+        logger.info('Qiandao completed successfully!')
     except Exception as e:
         logger.error(e)
         sys.exit(1)
