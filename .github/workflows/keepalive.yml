@@ -1,0 +1,42 @@
+name: Keepalive scheduled workflows
+
+on:
+  schedule:
+    # 每月 1 日和 15 日 UTC 00:00 检查一次，超过 40 天无提交则自动空提交保活
+    - cron: '0 0 1,15 * *'
+  workflow_dispatch:
+    inputs:
+      force:
+        description: '强制提交一次保活空提交（忽略 40 天阈值）'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+jobs:
+  keepalive:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository code
+        uses: actions/checkout@v4
+
+      - name: Keep repository active
+        env:
+          FORCE_COMMIT: ${{ inputs.force || 'false' }}
+        run: |
+          last_commit_ts=$(git log -1 --format=%ct)
+          now_ts=$(date +%s)
+          days_since=$(( (now_ts - last_commit_ts) / 86400 ))
+          echo "距离上次提交已过去 ${days_since} 天"
+
+          if [ "$FORCE_COMMIT" = "true" ] || [ "$days_since" -ge 40 ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit --allow-empty -m "chore: keepalive scheduled workflows"
+            git push
+            echo "已推送保活空提交"
+          else
+            echo "未达到 40 天阈值，跳过提交"
+          fi
