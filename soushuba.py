@@ -60,12 +60,23 @@ def new_session():
     return session
 
 
-def decode(html_bytes: bytes) -> str:
-    """站点页面是 GBK 编码，requests 无法总是从 header 识别 charset，手动解码。"""
+def decode(html_bytes: bytes, content_type: str = "") -> str:
+    """自动识别 UTF-8 声明，否则默认按 GBK 解码（Discuz 页面多为 GBK，维护页多为 UTF-8）。"""
+    head = html_bytes[:1024].decode("ascii", errors="ignore")
+    if re.search(r'charset\s*=\s*["\']?utf-?8', f"{content_type}\n{head}", re.I):
+        return html_bytes.decode("utf-8", errors="replace")
     try:
         return html_bytes.decode("gbk", errors="replace")
     except Exception:
         return html_bytes.decode("utf-8", errors="replace")
+
+
+def extract_title(html: str) -> str:
+    """提取页面 <title> 文本，用于日志排查。"""
+    m = re.search(r'<title[^>]*>(.*?)</title>', html, re.I | re.S)
+    if not m:
+        return ""
+    return re.sub(r'\s+', ' ', m.group(1)).strip()
 
 
 def extract_formhash(html: str):
@@ -106,7 +117,7 @@ def walk_for_site(session: requests.Session, start_url: str, max_hops: int = MAX
         except Exception as e:
             logger.warning(f"walk request failed: {url} ({e})")
             return None
-        html = decode(resp.content)
+        html = decode(resp.content, resp.headers.get("Content-Type", ""))
         logger.debug(f"walk {resp.status_code} len={len(html)} {url}")
 
         link_href = None
@@ -124,7 +135,11 @@ def walk_for_site(session: requests.Session, start_url: str, max_hops: int = MAX
 
         refresh = re.search(r'url=([^"\']+)', html, re.I)
         if not refresh:
-            logger.warning(f"no link/refresh found at {url}")
+            title = extract_title(html)
+            title_info = f" title={title!r}" if title else ""
+            logger.warning(f"no link/refresh found at {url} (status={resp.status_code}{title_info})")
+            if "维护" in title or "系统维护中" in html:
+                logger.warning("site appears to be under maintenance")
             return None
         target = refresh.group(1)
         next_url = target if target.startswith('http') else urljoin_base(url, target)
